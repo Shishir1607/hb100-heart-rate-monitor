@@ -2,6 +2,10 @@
 
 A contactless heart rate experiment: an HB100 Doppler module picks up chest movement, and an ESP32 estimates the pulse with an FFT and shows it on a web page.
 
+![HB100 sensor wired to the amplifier circuit on a breadboard](images/heart-setup.webp)
+
+**[Try the browser demo](https://shishir1607.github.io/#projects/heart)**
+
 > This is a student prototype, not a medical device. Do not use its readings for any health decision.
 
 ## Hardware
@@ -9,6 +13,8 @@ A contactless heart rate experiment: an HB100 Doppler module picks up chest move
 - ESP32 development board
 - HB100 Doppler module with an amplifier stage (schematic not included here)
 - Amplified signal to GPIO 34, within 0 to 3.3 V
+
+<img src="images/heart-sensor.webp" width="480" alt="Close view of the green HB100 sensor board">
 
 ## Setup
 
