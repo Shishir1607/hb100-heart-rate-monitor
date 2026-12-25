@@ -43,6 +43,7 @@ volatile int heartRateBPM = 0; // The final, stable BPM
 
 // --- Timing ---
 unsigned long lastSampleTime = 0;
+unsigned long windowStartTime = 0; // when the first sample of a block was taken
 
 // --- (4) WEB PAGE (HTML/CSS/JavaScript - Unchanged) ---
 String SendHTML() {
@@ -123,6 +124,7 @@ void loop() {
 
     // 1. COLLECT SAMPLES
     if (sampleCounter < SAMPLES) {
+      if (sampleCounter == 0) windowStartTime = lastSampleTime;
       vReal[sampleCounter] = (double)analogRead(ANALOG_PIN);
       vImag[sampleCounter] = 0.0;
       sampleCounter++;
@@ -130,29 +132,51 @@ void loop() {
     
     // 2. PROCESS FFT (When buffer is full)
     else {
+      // The loop can run late, so measure the real sampling rate of this block.
+      // (lastSampleTime is now one interval after the final sample.)
+      double actualRate = (SAMPLES - 1) * 1000.0 /
+                          (lastSampleTime - SAMPLE_RATE_MS - windowStartTime);
+
+      // Remove the DC offset so it does not leak into the low bins.
+      double mean = 0;
+      for (int i = 0; i < SAMPLES; i++) mean += vReal[i];
+      mean /= SAMPLES;
+      for (int i = 0; i < SAMPLES; i++) vReal[i] -= mean;
+
       FFT.windowing(FFT_WIN_TYP_HAMMING, FFT_FORWARD);
       FFT.compute(FFT_FORWARD);
       FFT.complexToMagnitude();
 
       // 3. FIND PEAK FREQUENCY IN VALID RANGE
       double peakMagnitude = 0;
-      double peakFrequency = 0;
+      int peakBin = 0;
 
-      int minBin = (int)((MIN_HR_BPM / 60.0) * SAMPLES / SAMPLING_FREQUENCY);
-      int maxBin = (int)((MAX_HR_BPM / 60.0) * SAMPLES / SAMPLING_FREQUENCY);
+      int minBin = (int)((MIN_HR_BPM / 60.0) * SAMPLES / actualRate);
+      int maxBin = (int)((MAX_HR_BPM / 60.0) * SAMPLES / actualRate + 0.5);
 
       for (int i = minBin; i <= maxBin; i++) {
         if (vReal[i] > peakMagnitude) {
           peakMagnitude = vReal[i];
-          peakFrequency = (double)i * SAMPLING_FREQUENCY / (double)SAMPLES;
+          peakBin = i;
         }
       }
+
+      // Fit a parabola through the peak and its neighbours to place
+      // the frequency between bins.
+      double offset = 0;
+      if (peakBin > 0) {
+        double left = vReal[peakBin - 1];
+        double right = vReal[peakBin + 1];
+        double curve = left - 2 * peakMagnitude + right;
+        if (curve < 0) offset = constrain(0.5 * (left - right) / curve, -0.5, 0.5);
+      }
+      double peakFrequency = (peakBin + offset) * actualRate / SAMPLES;
 
       // 4. VALIDATE AND UPDATE BPM
       
       // Check 1: Is this a real signal, not just wall noise?
       if (peakMagnitude > MIN_PEAK_MAGNITUDE) { 
-        int newBPM = (int)(peakFrequency * 60.0);
+        int newBPM = (int)(peakFrequency * 60.0 + 0.5);
         
         // Check 2: Is this a reasonable value, or a harmonic?
         // (We allow the first beat to set the initial value)
